@@ -5511,10 +5511,49 @@ app.registerExtension({
                 classList: "comfyui-button comfyui-menu-mobile-collapse"
             });
 
-            // Add to new menu
-            if (app.menu?.settingsGroup?.element) {
-                app.menu.settingsGroup.element.before(wmdButton.element);
-                console.log("[Workflow-Models-Downloader] Added button to new-style menu");
+            // Colocar el botón a la izquierda de "Opciones" (Settings)
+            const placeLeftOfSettings = () => {
+                if (wmdButton.element.isConnected) return true;
+
+                // 1) Menú nuevo con settingsGroup
+                const group = app.menu?.settingsGroup?.element;
+                if (group?.parentElement) {
+                    group.before(wmdButton.element);
+                    return true;
+                }
+
+                // 2) Buscar el botón Opciones / Settings / Configuración
+                const re = /^(settings|opciones|configuraci[oó]n|ajustes)$/i;
+                const reId = /settings/i;
+                for (const el of document.querySelectorAll("button, a, [role='button']")) {
+                    if (el === wmdButton.element || el.closest(".wmd-modal-overlay, .wmd-modal")) continue;
+                    const texts = [
+                        el.getAttribute("aria-label"),
+                        el.getAttribute("title"),
+                        el.textContent?.trim()
+                    ];
+                    const byText = texts.some(t => t && re.test(t.trim()));
+                    const byId = reId.test(el.getAttribute("data-testid") || "");
+                    if ((byText || byId) && el.parentElement) {
+                        el.before(wmdButton.element);
+                        return true;
+                    }
+                }
+                return false;
+            };
+
+            if (placeLeftOfSettings()) {
+                console.log("[Workflow-Models-Downloader] Added button to the left of Settings");
+            } else {
+                // La interfaz puede tardar en dibujarse: reintentar hasta 30 s
+                const observer = new MutationObserver(() => {
+                    if (placeLeftOfSettings()) {
+                        observer.disconnect();
+                        console.log("[Workflow-Models-Downloader] Added button to the left of Settings (retry)");
+                    }
+                });
+                observer.observe(document.body, { childList: true, subtree: true });
+                setTimeout(() => observer.disconnect(), 30000);
             }
         } catch (e) {
             console.log("[Workflow-Models-Downloader] New-style menu not available:", e.message);
