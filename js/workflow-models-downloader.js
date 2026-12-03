@@ -5499,65 +5499,88 @@ app.registerExtension({
             }
         });
 
-        // Try new-style menu first
-        try {
-            const { ComfyButton } = await import("../../scripts/ui/components/button.js");
+        // Botón debajo de "Explorar plantillas" (barra lateral y menús)
+        const WMD_LABEL = "Workflow Models";
+        const WMD_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1.25em" height="1.25em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
+        const WMD_MARK = "data-wmd-clone";
+        const reTemplates = /^(explorar plantillas|browse templates|plantillas|templates)$/i;
+        let wmdPlaced = false;
 
-            const wmdButton = new ComfyButton({
-                icon: "download",
-                action: showMissingModelsDialog,
-                tooltip: "Scan workflow for required models and download them",
-                content: "Workflow Models",
-                classList: "comfyui-button comfyui-menu-mobile-collapse"
+        const makeClone = (src) => {
+            const c = src.cloneNode(true);
+            c.removeAttribute("id");
+            c.removeAttribute("data-testid");
+            c.removeAttribute("href");
+            c.setAttribute(WMD_MARK, "1");
+            [...c.classList].forEach(k => { if (/selected|active/i.test(k)) c.classList.remove(k); });
+            c.setAttribute("title", WMD_LABEL);
+            c.setAttribute("aria-label", WMD_LABEL);
+
+            const icon = c.querySelector("svg, i, [class*='icon']");
+            if (icon) icon.outerHTML = WMD_ICON;
+
+            const walker = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+            const nodes = [];
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            let first = true;
+            nodes.forEach(n => {
+                if (!n.textContent.trim()) return;
+                n.textContent = first ? WMD_LABEL : "";
+                first = false;
             });
 
-            // Colocar el botón a la izquierda de "Opciones" (Settings)
-            const placeLeftOfSettings = () => {
-                if (wmdButton.element.isConnected) return true;
+            c.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                showMissingModelsDialog();
+            }, true);
+            return c;
+        };
 
-                // 1) Menú nuevo con settingsGroup
-                const group = app.menu?.settingsGroup?.element;
-                if (group?.parentElement) {
-                    group.before(wmdButton.element);
-                    return true;
-                }
-
-                // 2) Buscar el botón Opciones / Settings / Configuración
-                const re = /^(settings|opciones|configuraci[oó]n|ajustes)$/i;
-                const reId = /settings/i;
-                for (const el of document.querySelectorAll("button, a, [role='button']")) {
-                    if (el === wmdButton.element || el.closest(".wmd-modal-overlay, .wmd-modal")) continue;
-                    const texts = [
-                        el.getAttribute("aria-label"),
-                        el.getAttribute("title"),
-                        el.textContent?.trim()
-                    ];
-                    const byText = texts.some(t => t && re.test(t.trim()));
-                    const byId = reId.test(el.getAttribute("data-testid") || "");
-                    if ((byText || byId) && el.parentElement) {
-                        el.before(wmdButton.element);
-                        return true;
-                    }
-                }
-                return false;
-            };
-
-            if (placeLeftOfSettings()) {
-                console.log("[Workflow-Models-Downloader] Added button to the left of Settings");
-            } else {
-                // La interfaz puede tardar en dibujarse: reintentar hasta 30 s
-                const observer = new MutationObserver(() => {
-                    if (placeLeftOfSettings()) {
-                        observer.disconnect();
-                        console.log("[Workflow-Models-Downloader] Added button to the left of Settings (retry)");
-                    }
-                });
-                observer.observe(document.body, { childList: true, subtree: true });
-                setTimeout(() => observer.disconnect(), 30000);
+        const placeBelowTemplates = () => {
+            const sel = "button, a, li, [role='button'], [role='menuitem']";
+            for (const el of document.querySelectorAll(sel)) {
+                if (el.hasAttribute(WMD_MARK) || el.closest(".wmd-modal-overlay, .wmd-modal")) continue;
+                const labels = [el.getAttribute("aria-label"), el.getAttribute("title"), el.textContent]
+                    .map(t => (t || "").trim());
+                if (!labels.some(t => reTemplates.test(t))) continue;
+                const next = el.nextElementSibling;
+                if (next && next.hasAttribute(WMD_MARK)) { wmdPlaced = true; continue; }
+                el.after(makeClone(el));
+                wmdPlaced = true;
+                console.log("[Workflow-Models-Downloader] Added option below Browse Templates");
             }
-        } catch (e) {
-            console.log("[Workflow-Models-Downloader] New-style menu not available:", e.message);
-        }
+        };
+
+        let wmdScheduled = false;
+        const scheduleCheck = () => {
+            if (wmdScheduled) return;
+            wmdScheduled = true;
+            requestAnimationFrame(() => { wmdScheduled = false; placeBelowTemplates(); });
+        };
+        new MutationObserver(scheduleCheck).observe(document.body, { childList: true, subtree: true });
+        placeBelowTemplates();
+
+        // Respaldo: si no se encontró "Explorar plantillas", usar el botón del menú superior
+        setTimeout(async () => {
+            if (wmdPlaced) return;
+            try {
+                const { ComfyButton } = await import("../../scripts/ui/components/button.js");
+                const wmdButton = new ComfyButton({
+                    icon: "download",
+                    action: showMissingModelsDialog,
+                    tooltip: "Scan workflow for required models and download them",
+                    content: "Workflow Models",
+                    classList: "comfyui-button comfyui-menu-mobile-collapse"
+                });
+                if (app.menu?.settingsGroup?.element) {
+                    app.menu.settingsGroup.element.before(wmdButton.element);
+                    console.log("[Workflow-Models-Downloader] Fallback: added button to top menu");
+                }
+            } catch (e) {
+                console.log("[Workflow-Models-Downloader] Fallback menu not available:", e.message);
+            }
+        }, 20000);
 
         // Also add to old-style menu (sidebar)
         const menu = document.querySelector(".comfy-menu");
