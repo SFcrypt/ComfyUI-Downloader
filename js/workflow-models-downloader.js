@@ -5499,12 +5499,11 @@ app.registerExtension({
             }
         });
 
-        // Botón debajo de "Explorar plantillas" (barra lateral y menús)
+        // Botón debajo de "Explorar plantillas" (solo en menús, no en la barra lateral)
         const WMD_LABEL = "Workflow Models";
         const WMD_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1.25em" height="1.25em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
         const WMD_MARK = "data-wmd-clone";
         const reTemplates = /^(explorar plantillas|browse templates|plantillas|templates)$/i;
-        let wmdPlaced = false;
 
         const makeClone = (src) => {
             const c = src.cloneNode(true);
@@ -5542,15 +5541,18 @@ app.registerExtension({
             const matchesTpl = (e) => [e.getAttribute("aria-label"), e.getAttribute("title"), e.textContent]
                 .map(t => (t || "").trim())
                 .some(t => reTemplates.test(t));
+            const sidebarSel = ".side-bar-panel, .side-tool-bar-container, [class*='side-bar'], [class*='sidebar'], [class*='side-tool'], nav";
+            const menuSel = "[role='menu'], [role='menubar'], .p-menu, .p-tieredmenu, .p-contextmenu, .p-menubar, .p-submenu-list, ul";
             for (const el of document.querySelectorAll(sel)) {
                 if (el.hasAttribute(WMD_MARK) || el.closest(".wmd-modal-overlay, .wmd-modal")) continue;
+                // Solo en menús; nunca en la barra lateral izquierda
+                if (el.closest(sidebarSel) || !el.closest(menuSel)) continue;
                 if (!matchesTpl(el)) continue;
                 const outer = el.parentElement && el.parentElement.closest(sel);
                 if (outer && !outer.hasAttribute(WMD_MARK) && matchesTpl(outer)) continue;
                 const next = el.nextElementSibling;
-                if (next && next.hasAttribute(WMD_MARK)) { wmdPlaced = true; continue; }
+                if (next && next.hasAttribute(WMD_MARK)) continue;
                 el.after(makeClone(el));
-                wmdPlaced = true;
                 console.log("[Workflow-Models-Downloader] Added option below Browse Templates");
             }
         };
