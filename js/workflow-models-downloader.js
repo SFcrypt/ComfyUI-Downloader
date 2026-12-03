@@ -5539,11 +5539,14 @@ app.registerExtension({
 
         const placeBelowTemplates = () => {
             const sel = "button, a, li, [role='button'], [role='menuitem']";
+            const matchesTpl = (e) => [e.getAttribute("aria-label"), e.getAttribute("title"), e.textContent]
+                .map(t => (t || "").trim())
+                .some(t => reTemplates.test(t));
             for (const el of document.querySelectorAll(sel)) {
                 if (el.hasAttribute(WMD_MARK) || el.closest(".wmd-modal-overlay, .wmd-modal")) continue;
-                const labels = [el.getAttribute("aria-label"), el.getAttribute("title"), el.textContent]
-                    .map(t => (t || "").trim());
-                if (!labels.some(t => reTemplates.test(t))) continue;
+                if (!matchesTpl(el)) continue;
+                const outer = el.parentElement && el.parentElement.closest(sel);
+                if (outer && !outer.hasAttribute(WMD_MARK) && matchesTpl(outer)) continue;
                 const next = el.nextElementSibling;
                 if (next && next.hasAttribute(WMD_MARK)) { wmdPlaced = true; continue; }
                 el.after(makeClone(el));
@@ -5560,27 +5563,6 @@ app.registerExtension({
         };
         new MutationObserver(scheduleCheck).observe(document.body, { childList: true, subtree: true });
         placeBelowTemplates();
-
-        // Respaldo: si no se encontró "Explorar plantillas", usar el botón del menú superior
-        setTimeout(async () => {
-            if (wmdPlaced) return;
-            try {
-                const { ComfyButton } = await import("../../scripts/ui/components/button.js");
-                const wmdButton = new ComfyButton({
-                    icon: "download",
-                    action: showMissingModelsDialog,
-                    tooltip: "Scan workflow for required models and download them",
-                    content: "Workflow Models",
-                    classList: "comfyui-button comfyui-menu-mobile-collapse"
-                });
-                if (app.menu?.settingsGroup?.element) {
-                    app.menu.settingsGroup.element.before(wmdButton.element);
-                    console.log("[Workflow-Models-Downloader] Fallback: added button to top menu");
-                }
-            } catch (e) {
-                console.log("[Workflow-Models-Downloader] Fallback menu not available:", e.message);
-            }
-        }, 20000);
 
         // Also add to old-style menu (sidebar)
         const menu = document.querySelector(".comfy-menu");
